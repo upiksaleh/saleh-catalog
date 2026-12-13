@@ -1,0 +1,29 @@
+#!/bin/sh
+# Build the catalog, sign it when it changed, and check the result.
+# Needs catalog-gen and saleh on PATH, and the minisign secret key in
+# SALEH_CATALOG_KEY (its password, if any, in SALEH_CATALOG_KEY_PASSWORD).
+# Extra arguments go to catalog-gen, for example --fixture DIR --now TIME.
+set -eu
+
+cd "$(dirname "$0")/.."
+
+status=$(catalog-gen --out . --previous catalog.json \
+  --mirror https://cdn.jsdelivr.net/gh/upiksaleh/saleh-catalog@main/catalog.json \
+  --mirror https://raw.githubusercontent.com/upiksaleh/saleh-catalog/main/catalog.json \
+  "$@")
+echo "$status"
+
+key=$(cat catalog.pub)
+case "$status" in
+changed*) sign=yes ;;
+*) if saleh catalog check . --key "$key" > /dev/null 2>&1; then sign=no; else sign=yes; fi ;;
+esac
+
+if [ "$sign" = yes ]; then
+  key_file=$(mktemp)
+  trap 'rm -f "$key_file"' EXIT
+  printf '%s\n' "$SALEH_CATALOG_KEY" > "$key_file"
+  saleh catalog sign catalog.json --secret-key "$key_file"
+fi
+
+saleh catalog check . --key "$key"
